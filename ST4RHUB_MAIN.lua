@@ -3,17 +3,9 @@
                     ST4R HUB  -  v3.6
                 Universal Roblox Script
     ===================================================
-      - PLAYER tab: WalkSpeed, JumpPower, InfJump,
-        Noclip, God Mode (Blue Aura), Anti-Ragdoll,
-        Anti-Fling, Fullbright, Anti-AFK
-      - WORLD tab: Server Info, Lighting, Mute
-      - ESP: Chams Style (Strong / Light / Box Only),
-        Box, Health, Snapline, Name+Dist, Rainbow, NPC
-      - Aimbot: works with and without ADS/Hold
-      - No-Recoil smooth fix
-      - Star button toggle fix (mobile + PC)
-      - Dropdown pushes layout items down
-      - Light Chams tuned (0.72)
+      - Noclip Blindado (CanCollide hook + CFrame phase)
+      - Chams Style (Strong / Light / Box Only) + Rainbow
+      - Anti-Fling, God Mode Blue Aura, Aimbot glue, No-Recoil
     ===================================================
 ]]
 
@@ -1182,39 +1174,113 @@ local function update_esp()
     end
 end
 
--- NOCLIP
+-- NOCLIP BLINDADO (CanCollide hook + Stepped/Heartbeat/RenderStepped + CFrame phase)
 local noclipConnStep=nil
 local noclipConnHeart=nil
 local noclipDescConns={}
+local noclipMtHooked=false
+local lastNoclipPos=nil
+
+local function is_own_char_part(part)
+    local ch=LP.Character
+    return ch and part and typeof(part)=="Instance" and part:IsDescendantOf(ch)
+end
+
+local function hook_noclip_meta()
+    if noclipMtHooked then return end
+    if type(getrawmetatable)~="function" or type(setreadonly)~="function" then return end
+    pcall(function()
+        local mt=getrawmetatable(game)
+        local oldNew=mt.__newindex
+        setreadonly(mt,false)
+        mt.__newindex=function(self,k,v)
+            if S.noclip and (k=="CanCollide" or k=="CanTouch") and is_own_char_part(self) then
+                return oldNew(self,k,false)
+            end
+            return oldNew(self,k,v)
+        end
+        setreadonly(mt,true)
+        noclipMtHooked=true
+    end)
+end
+hook_noclip_meta()
+
 local function apply_noclip_char(char)
     if not char then return end
     for _,part in ipairs(char:GetDescendants()) do
-        if part:IsA("BasePart") then pcall(function() if part.CanCollide then part.CanCollide=false end end) end
+        if part:IsA("BasePart") then
+            pcall(function()
+                if part.CanCollide then part.CanCollide=false end
+                if part.CanTouch then part.CanTouch=false end
+            end)
+        end
     end
 end
+
 local function restore_noclip_char(char)
     if not char then return end
     for _,part in ipairs(char:GetDescendants()) do
-        if part:IsA("BasePart") then pcall(function() part.CanCollide=true end) end
+        if part:IsA("BasePart") then
+            pcall(function()
+                local n=part.Name
+                if n=="HumanoidRootPart" or n=="Torso" or n=="UpperTorso" or n=="LowerTorso" or n=="Head" then
+                    part.CanCollide=true
+                end
+            end)
+        end
     end
 end
+
 local function bind_noclip_char(char)
     if not char then return end
     for _,c in ipairs(noclipDescConns) do pcall(function() c:Disconnect() end) end
     noclipDescConns={}
     local descConn=char.DescendantAdded:Connect(function(d)
-        if S.noclip and d:IsA("BasePart") then pcall(function() d.CanCollide=false end) end
+        if S.noclip and d:IsA("BasePart") then
+            pcall(function() d.CanCollide=false d.CanTouch=false end)
+        end
     end)
     table.insert(noclipDescConns,descConn)
     if S.noclip then apply_noclip_char(char) end
 end
+
+local function noclip_phase_step(dt)
+    if not S.noclip then lastNoclipPos=nil return end
+    local ch=LP.Character
+    if not ch then return end
+    local hrp=ch:FindFirstChild("HumanoidRootPart")
+    local hum=ch:FindFirstChildOfClass("Humanoid")
+    if not hrp or not hum then return end
+    pcall(apply_noclip_char,ch)
+    local curPos=hrp.Position
+    local moveDir=hum.MoveDirection
+    if lastNoclipPos and moveDir.Magnitude>0.1 then
+        local moved=(curPos-lastNoclipPos).Magnitude
+        if moved<0.06 then
+            local step=math.clamp((dt or 0.016)*120,1.5,4.5)
+            hrp.CFrame=hrp.CFrame + (moveDir.Unit * step)
+        end
+    end
+    lastNoclipPos=curPos
+end
+
 pcall(function() if noclipConnStep then noclipConnStep:Disconnect() end end)
 pcall(function() if noclipConnHeart then noclipConnHeart:Disconnect() end end)
+pcall(function() RunService:UnbindFromRenderStep("ST4R_NOCLIP") end)
+
 noclipConnStep=RunService.Stepped:Connect(function() if S.noclip and LP.Character then pcall(apply_noclip_char,LP.Character) end end)
 noclipConnHeart=RunService.Heartbeat:Connect(function() if S.noclip and LP.Character then pcall(apply_noclip_char,LP.Character) end end)
+RunService:BindToRenderStep("ST4R_NOCLIP",Enum.RenderPriority.Last.Value+3,function(dt) pcall(noclip_phase_step,dt) end)
+
 if LP.Character then bind_noclip_char(LP.Character) end
-LP.CharacterAdded:Connect(function(char) task.wait(0.05) bind_noclip_char(char) if S.noclip then apply_noclip_char(char) end end)
-LP.CharacterRemoving:Connect(function(char) if char and not S.noclip then restore_noclip_char(char) end end)
+LP.CharacterAdded:Connect(function(char)
+    task.wait(0.05)
+    bind_noclip_char(char)
+    if S.noclip then apply_noclip_char(char) end
+end)
+LP.CharacterRemoving:Connect(function(char)
+    if char and not S.noclip then restore_noclip_char(char) end
+end)
 
 -- ANTI-FLING
 local antiFlingConn=nil
@@ -1225,12 +1291,8 @@ local function anti_fling_step()
     local hrp=ch:FindFirstChild("HumanoidRootPart")
     if hrp and hrp:IsA("BasePart") then
         pcall(function()
-            if hrp.AssemblyLinearVelocity.Magnitude>85 then
-                hrp.AssemblyLinearVelocity=Vector3.zero
-            end
-            if hrp.AssemblyAngularVelocity.Magnitude>85 then
-                hrp.AssemblyAngularVelocity=Vector3.zero
-            end
+            if hrp.AssemblyLinearVelocity.Magnitude>85 then hrp.AssemblyLinearVelocity=Vector3.zero end
+            if hrp.AssemblyAngularVelocity.Magnitude>85 then hrp.AssemblyAngularVelocity=Vector3.zero end
         end)
     end
     for _,d in ipairs(ch:GetDescendants()) do
@@ -1362,7 +1424,6 @@ local function aim_step()
     current_aim_target=nil
     if isMenuActive() then return end
     if not S.aim then return end
-    -- aim_hold nao bloqueia mais: gruda com e sem ADS/mira
     local cam_cf=Camera.CFrame
     local cam_pos=cam_cf.Position
     local center=Vector2.new(Camera.ViewportSize.X/2,Camera.ViewportSize.Y/2)
@@ -1488,6 +1549,7 @@ _G.__ST4R_CLEANUP=function()
     pcall(function() RunService:UnbindFromRenderStep("ST4R_AIM") end)
     pcall(function() RunService:UnbindFromRenderStep("ST4R_NORECOIL") end)
     pcall(function() RunService:UnbindFromRenderStep("ST4R_PLAYER_MODS") end)
+    pcall(function() RunService:UnbindFromRenderStep("ST4R_NOCLIP") end)
     pcall(function() if noclipConnStep then noclipConnStep:Disconnect() end end)
     pcall(function() if noclipConnHeart then noclipConnHeart:Disconnect() end end)
     pcall(function() if antiFlingConn then antiFlingConn:Disconnect() end end)
