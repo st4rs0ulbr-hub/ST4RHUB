@@ -3,7 +3,7 @@
                     ST4R HUB  -  v3.6
                 Universal Roblox Script
     ===================================================
-      - Noclip Blindado (CanCollide hook + CFrame phase)
+      - Noclip Blindado v2 (Raycast phase + teleporte além da parede)
       - Chams Style (Strong / Light / Box Only) + Rainbow
       - Anti-Fling, God Mode Blue Aura, Aimbot glue, No-Recoil
     ===================================================
@@ -1174,7 +1174,7 @@ local function update_esp()
     end
 end
 
--- NOCLIP BLINDADO (CanCollide hook + Stepped/Heartbeat/RenderStepped + CFrame phase)
+-- NOCLIP BLINDADO v2 (Raycast phase + teleporte além da parede)
 local noclipConnStep=nil
 local noclipConnHeart=nil
 local noclipDescConns={}
@@ -1252,12 +1252,28 @@ local function noclip_phase_step(dt)
     local hum=ch:FindFirstChildOfClass("Humanoid")
     if not hrp or not hum then return end
     pcall(apply_noclip_char,ch)
-    local curPos=hrp.Position
     local moveDir=hum.MoveDirection
+    if moveDir.Magnitude>0.1 then
+        local dir=moveDir.Unit
+        local params=RaycastParams.new()
+        params.FilterType=Enum.RaycastFilterType.Exclude
+        params.FilterDescendantsInstances={ch}
+        local origin=hrp.Position
+        local res=Workspace:Raycast(origin,dir*30,params)
+        if res and res.Instance and res.Instance:IsA("BasePart") and res.Instance.CanCollide then
+            local hitPos=res.Position
+            local distToHit=(hitPos-origin).Magnitude
+            local extra=math.clamp(distToHit+14,10,40)
+            hrp.CFrame=hrp.CFrame + dir*extra
+            lastNoclipPos=hrp.Position
+            return
+        end
+    end
+    local curPos=hrp.Position
     if lastNoclipPos and moveDir.Magnitude>0.1 then
         local moved=(curPos-lastNoclipPos).Magnitude
         if moved<0.06 then
-            local step=math.clamp((dt or 0.016)*120,1.5,4.5)
+            local step=math.clamp((dt or 0.016)*240,2,8)
             hrp.CFrame=hrp.CFrame + (moveDir.Unit * step)
         end
     end
