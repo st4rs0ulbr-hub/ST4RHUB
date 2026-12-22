@@ -3,7 +3,8 @@
                     ST4R HUB  -  v3.6
                 Universal Roblox Script
     ===================================================
-      - Noclip Blindado v2 (Raycast phase + teleporte além da parede)
+      - Noclip suave (atravessa andando, sem teleporte)
+      - Anti-Void (volta pro último ponto seguro)
       - Chams Style (Strong / Light / Box Only) + Rainbow
       - Anti-Fling, God Mode Blue Aura, Aimbot glue, No-Recoil
     ===================================================
@@ -28,7 +29,7 @@ local S={
     aim=false,aim_hold=false,aim_part="Head",fov=160,smooth=0.35,aggressive=false,wall_check=false,no_recoil=false,
     hitbox=false,hitbox_size=9,hitbox_visible=false,hitbox_show_name=false,hitbox_color=Color3.fromRGB(40,80,255),hitbox_transp=0.5,
     team_check=false,
-    walk_speed=16,jump_power=50,inf_jump=false,noclip=false,god_mode=false,anti_ragdoll=false,anti_fling=false,fullbright=false,anti_afk=false,
+    walk_speed=16,jump_power=50,inf_jump=false,noclip=false,god_mode=false,anti_ragdoll=false,anti_fling=false,anti_void=false,fullbright=false,anti_afk=false,
     lighting_brightness=2,clock_time=14,sound_muted=false
 }
 local C={accent=Color3.fromRGB(255,215,0),accent2=Color3.fromRGB(255,140,0),star_bg=Color3.fromRGB(238,200,45),neon=Color3.fromRGB(190,255,0),bg=Color3.fromRGB(16,16,22),bg2=Color3.fromRGB(26,26,36),bg3=Color3.fromRGB(38,38,52),text=Color3.fromRGB(240,240,250),sub=Color3.fromRGB(140,140,165),green=Color3.fromRGB(0,255,80),yellow=Color3.fromRGB(255,215,0),red=Color3.fromRGB(255,35,35),white=Color3.fromRGB(255,255,255),black=Color3.fromRGB(10,10,12)}
@@ -666,11 +667,12 @@ addSection(playerPage,6,"DEFENSE")
 addToggle(playerPage,7,"God Mode",function() return S.god_mode end,function(v) S.god_mode=v end)
 addToggle(playerPage,8,"Anti-Ragdoll",function() return S.anti_ragdoll end,function(v) S.anti_ragdoll=v end)
 addToggle(playerPage,9,"Anti-Fling",function() return S.anti_fling end,function(v) S.anti_fling=v end)
-addSection(playerPage,10,"UTILITY")
-addToggle(playerPage,11,"Fullbright",function() return S.fullbright end,function(v) S.fullbright=v end)
-addToggle(playerPage,12,"Anti-AFK",function() return S.anti_afk end,function(v) S.anti_afk=v end)
-addButton(playerPage,13,"RESET PLAYER",function()
-    S.walk_speed=16 S.jump_power=50 S.inf_jump=false S.noclip=false S.god_mode=false S.anti_ragdoll=false S.anti_fling=false
+addToggle(playerPage,10,"Anti-Void",function() return S.anti_void end,function(v) S.anti_void=v end)
+addSection(playerPage,11,"UTILITY")
+addToggle(playerPage,12,"Fullbright",function() return S.fullbright end,function(v) S.fullbright=v end)
+addToggle(playerPage,13,"Anti-AFK",function() return S.anti_afk end,function(v) S.anti_afk=v end)
+addButton(playerPage,14,"RESET PLAYER",function()
+    S.walk_speed=16 S.jump_power=50 S.inf_jump=false S.noclip=false S.god_mode=false S.anti_ragdoll=false S.anti_fling=false S.anti_void=false
     local ch=LP.Character
     local hum=ch and ch:FindFirstChildOfClass("Humanoid")
     if hum then hum.WalkSpeed=16 hum.JumpPower=50 hum.UseJumpPower=true hum.MaxHealth=100 hum.Health=100 end
@@ -1174,7 +1176,7 @@ local function update_esp()
     end
 end
 
--- NOCLIP BLINDADO v2 (Raycast phase + teleporte além da parede)
+-- NOCLIP SUAVE
 local noclipConnStep=nil
 local noclipConnHeart=nil
 local noclipDescConns={}
@@ -1244,7 +1246,7 @@ local function bind_noclip_char(char)
     if S.noclip then apply_noclip_char(char) end
 end
 
-local function noclip_phase_step(dt)
+local function noclip_smooth_step(dt)
     if not S.noclip then lastNoclipPos=nil return end
     local ch=LP.Character
     if not ch then return end
@@ -1255,29 +1257,30 @@ local function noclip_phase_step(dt)
     local moveDir=hum.MoveDirection
     if moveDir.Magnitude>0.1 then
         local dir=moveDir.Unit
-        local params=RaycastParams.new()
-        params.FilterType=Enum.RaycastFilterType.Exclude
-        params.FilterDescendantsInstances={ch}
-        local origin=hrp.Position
-        local res=Workspace:Raycast(origin,dir*30,params)
-        if res and res.Instance and res.Instance:IsA("BasePart") and res.Instance.CanCollide then
-            local hitPos=res.Position
-            local distToHit=(hitPos-origin).Magnitude
-            local extra=math.clamp(distToHit+14,10,40)
-            hrp.CFrame=hrp.CFrame + dir*extra
-            lastNoclipPos=hrp.Position
-            return
+        local curPos=hrp.Position
+        local blocked=false
+        if lastNoclipPos then
+            local moved=(curPos-lastNoclipPos).Magnitude
+            local expected=math.max(S.walk_speed,16)*dt*0.5
+            if moved<math.max(expected,0.02) then blocked=true end
         end
-    end
-    local curPos=hrp.Position
-    if lastNoclipPos and moveDir.Magnitude>0.1 then
-        local moved=(curPos-lastNoclipPos).Magnitude
-        if moved<0.06 then
-            local step=math.clamp((dt or 0.016)*240,2,8)
-            hrp.CFrame=hrp.CFrame + (moveDir.Unit * step)
+        if not blocked then
+            local params=RaycastParams.new()
+            params.FilterType=Enum.RaycastFilterType.Exclude
+            params.FilterDescendantsInstances={ch}
+            local res=Workspace:Raycast(curPos,dir*2.2,params)
+            if res and res.Instance and res.Instance:IsA("BasePart") and res.Instance.CanCollide then
+                blocked=true
+            end
         end
+        if blocked then
+            local spd=math.clamp((dt or 0.016)*22,0.25,0.7)
+            hrp.CFrame=hrp.CFrame + dir*spd
+        end
+        lastNoclipPos=hrp.Position
+    else
+        lastNoclipPos=hrp.Position
     end
-    lastNoclipPos=curPos
 end
 
 pcall(function() if noclipConnStep then noclipConnStep:Disconnect() end end)
@@ -1286,7 +1289,7 @@ pcall(function() RunService:UnbindFromRenderStep("ST4R_NOCLIP") end)
 
 noclipConnStep=RunService.Stepped:Connect(function() if S.noclip and LP.Character then pcall(apply_noclip_char,LP.Character) end end)
 noclipConnHeart=RunService.Heartbeat:Connect(function() if S.noclip and LP.Character then pcall(apply_noclip_char,LP.Character) end end)
-RunService:BindToRenderStep("ST4R_NOCLIP",Enum.RenderPriority.Last.Value+3,function(dt) pcall(noclip_phase_step,dt) end)
+RunService:BindToRenderStep("ST4R_NOCLIP",Enum.RenderPriority.Last.Value+3,function(dt) pcall(noclip_smooth_step,dt) end)
 
 if LP.Character then bind_noclip_char(LP.Character) end
 LP.CharacterAdded:Connect(function(char)
@@ -1296,6 +1299,70 @@ LP.CharacterAdded:Connect(function(char)
 end)
 LP.CharacterRemoving:Connect(function(char)
     if char and not S.noclip then restore_noclip_char(char) end
+end)
+
+-- ANTI-VOID
+local antiVoidConn=nil
+local lastSafePos=nil
+local lastSafeCheck=0
+
+local function is_safe_ground(pos)
+    local params=RaycastParams.new()
+    params.FilterType=Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances={LP.Character}
+    local res=Workspace:Raycast(pos, Vector3.new(0,-12,0), params)
+    return res ~= nil
+end
+
+local function anti_void_step()
+    if not S.anti_void then return end
+    local ch=LP.Character
+    if not ch then return end
+    local hrp=ch:FindFirstChild("HumanoidRootPart")
+    local hum=ch:FindFirstChildOfClass("Humanoid")
+    if not hrp or not hum then return end
+    local pos=hrp.Position
+    if pos.Y > -20 and hum.FloorMaterial ~= Enum.Material.Air and is_safe_ground(pos) then
+        lastSafePos=pos
+    end
+    local destroyH=Workspace.FallenPartsDestroyHeight
+    local voidLimit=math.min(-50, (destroyH or -500)+25)
+    if pos.Y < voidLimit then
+        if lastSafePos then
+            pcall(function()
+                hrp.AssemblyLinearVelocity=Vector3.zero
+                hrp.AssemblyAngularVelocity=Vector3.zero
+                hrp.CFrame=CFrame.new(lastSafePos + Vector3.new(0,5,0))
+            end)
+        else
+            local spawn=Workspace:FindFirstChildOfClass("SpawnLocation")
+            if spawn then
+                pcall(function()
+                    hrp.AssemblyLinearVelocity=Vector3.zero
+                    hrp.AssemblyAngularVelocity=Vector3.zero
+                    hrp.CFrame=CFrame.new(spawn.Position + Vector3.new(0,6,0))
+                end)
+            else
+                pcall(function()
+                    hrp.AssemblyLinearVelocity=Vector3.zero
+                    hrp.AssemblyAngularVelocity=Vector3.zero
+                    hrp.CFrame=CFrame.new(0,60,0)
+                end)
+            end
+        end
+    end
+end
+
+pcall(function() if antiVoidConn then antiVoidConn:Disconnect() end end)
+antiVoidConn=RunService.Heartbeat:Connect(function() pcall(anti_void_step) end)
+if LP.Character then
+    local h=LP.Character:FindFirstChild("HumanoidRootPart")
+    if h then lastSafePos=h.Position end
+end
+LP.CharacterAdded:Connect(function(char)
+    task.wait(0.1)
+    local h=char:FindFirstChild("HumanoidRootPart")
+    if h then lastSafePos=h.Position end
 end)
 
 -- ANTI-FLING
@@ -1569,6 +1636,7 @@ _G.__ST4R_CLEANUP=function()
     pcall(function() if noclipConnStep then noclipConnStep:Disconnect() end end)
     pcall(function() if noclipConnHeart then noclipConnHeart:Disconnect() end end)
     pcall(function() if antiFlingConn then antiFlingConn:Disconnect() end end)
+    pcall(function() if antiVoidConn then antiVoidConn:Disconnect() end end)
     for _,c in ipairs(noclipDescConns) do pcall(function() c:Disconnect() end) end
     for _,c in ipairs(healthConns) do pcall(function() c:Disconnect() end) end
     clear_all_esp()
