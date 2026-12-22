@@ -3,7 +3,7 @@
                     ST4R HUB  -  v3.6
                 Universal Roblox Script
     ===================================================
-      - Noclip suave (atravessa andando, sem teleporte)
+      - Noclip clássico (CanCollide=false em loop rápido, sem teleporte)
       - Anti-Void (volta pro último ponto seguro)
       - Chams Style (Strong / Light / Box Only) + Rainbow
       - Anti-Fling, God Mode Blue Aura, Aimbot glue, No-Recoil
@@ -1176,12 +1176,11 @@ local function update_esp()
     end
 end
 
--- NOCLIP SUAVE
+-- NOCLIP CLÁSSICO (CanCollide=false em prioridade máxima, sem teleporte)
 local noclipConnStep=nil
 local noclipConnHeart=nil
 local noclipDescConns={}
 local noclipMtHooked=false
-local lastNoclipPos=nil
 
 local function is_own_char_part(part)
     local ch=LP.Character
@@ -1246,50 +1245,30 @@ local function bind_noclip_char(char)
     if S.noclip then apply_noclip_char(char) end
 end
 
-local function noclip_smooth_step(dt)
-    if not S.noclip then lastNoclipPos=nil return end
-    local ch=LP.Character
-    if not ch then return end
-    local hrp=ch:FindFirstChild("HumanoidRootPart")
-    local hum=ch:FindFirstChildOfClass("Humanoid")
-    if not hrp or not hum then return end
-    pcall(apply_noclip_char,ch)
-    local moveDir=hum.MoveDirection
-    if moveDir.Magnitude>0.1 then
-        local dir=moveDir.Unit
-        local curPos=hrp.Position
-        local blocked=false
-        if lastNoclipPos then
-            local moved=(curPos-lastNoclipPos).Magnitude
-            local expected=math.max(S.walk_speed,16)*dt*0.5
-            if moved<math.max(expected,0.02) then blocked=true end
-        end
-        if not blocked then
-            local params=RaycastParams.new()
-            params.FilterType=Enum.RaycastFilterType.Exclude
-            params.FilterDescendantsInstances={ch}
-            local res=Workspace:Raycast(curPos,dir*2.2,params)
-            if res and res.Instance and res.Instance:IsA("BasePart") and res.Instance.CanCollide then
-                blocked=true
-            end
-        end
-        if blocked then
-            local spd=math.clamp((dt or 0.016)*22,0.25,0.7)
-            hrp.CFrame=hrp.CFrame + dir*spd
-        end
-        lastNoclipPos=hrp.Position
-    else
-        lastNoclipPos=hrp.Position
-    end
-end
-
 pcall(function() if noclipConnStep then noclipConnStep:Disconnect() end end)
 pcall(function() if noclipConnHeart then noclipConnHeart:Disconnect() end end)
 pcall(function() RunService:UnbindFromRenderStep("ST4R_NOCLIP") end)
 
 noclipConnStep=RunService.Stepped:Connect(function() if S.noclip and LP.Character then pcall(apply_noclip_char,LP.Character) end end)
 noclipConnHeart=RunService.Heartbeat:Connect(function() if S.noclip and LP.Character then pcall(apply_noclip_char,LP.Character) end end)
-RunService:BindToRenderStep("ST4R_NOCLIP",Enum.RenderPriority.Last.Value+3,function(dt) pcall(noclip_smooth_step,dt) end)
+RunService:BindToRenderStep("ST4R_NOCLIP",Enum.RenderPriority.Last.Value+10,function()
+    if S.noclip and LP.Character then pcall(apply_noclip_char,LP.Character) end
+end)
+
+task.spawn(function()
+    while task.wait(0.005) do
+        if S.noclip and LP.Character then
+            pcall(apply_noclip_char,LP.Character)
+            local hum=LP.Character:FindFirstChildOfClass("Humanoid")
+            if hum then
+                pcall(function()
+                    if hum.PlatformStand then hum.PlatformStand=false end
+                    if not hum.AutoRotate then hum.AutoRotate=true end
+                end)
+            end
+        end
+    end
+end)
 
 if LP.Character then bind_noclip_char(LP.Character) end
 LP.CharacterAdded:Connect(function(char)
@@ -1304,7 +1283,6 @@ end)
 -- ANTI-VOID
 local antiVoidConn=nil
 local lastSafePos=nil
-local lastSafeCheck=0
 
 local function is_safe_ground(pos)
     local params=RaycastParams.new()
